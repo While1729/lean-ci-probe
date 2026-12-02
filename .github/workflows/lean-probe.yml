@@ -1,0 +1,58 @@
+name: lean-probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: runner specs
+        run: |
+          echo "== CPU =="; nproc; grep -m1 'model name' /proc/cpuinfo || true
+          echo "== RAM =="; free -h
+          echo "== DISK =="; df -h /
+          echo "== image =="; cat /etc/os-release | head -2
+
+      - name: install elan
+        run: |
+          T0=$(date +%s)
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan.sh
+          sh /tmp/elan.sh -y --default-toolchain none >/dev/null
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          T1=$(date +%s)
+          echo "METRIC elan_install_seconds=$((T1-T0))"
+          echo "METRIC elan_size=$(du -sm "$HOME/.elan" | cut -f1)MB"
+
+      - name: create mathlib project
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          T0=$(date +%s)
+          lake new probe math
+          cd probe
+          lake update
+          T1=$(date +%s)
+          echo "METRIC lake_update_seconds=$((T1-T0))"
+          echo "METRIC project_size_after_update=$(du -sm . | cut -f1)MB"
+
+      - name: fetch mathlib olean cache
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd probe
+          T0=$(date +%s)
+          lake exe cache get
+          T1=$(date +%s)
+          echo "METRIC cache_get_seconds=$((T1-T0))"
+          echo "METRIC project_size_after_cache=$(du -sm . | cut -f1)MB"
+          df -h /
+
+      - name: compile one Mathlib file
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd probe
+          printf 'import Mathlib\ntheorem probe_ok : (1:Nat) + 1 = 2 := rfl\n' > Probe/Probe.lean
+          T0=$(date +%s)
+          /usr/bin/time -v lake env lean Probe/Probe.lean 2>&1 | egrep 'Elapsed|Maximum resident' || true
+          T1=$(date +%s)
+          echo "METRIC single_file_compile_seconds=$((T1-T0))"
