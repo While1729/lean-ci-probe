@@ -13,16 +13,18 @@ jobs:
           echo "== CPU =="; nproc; grep -m1 'model name' /proc/cpuinfo || true
           echo "== RAM =="; free -h
           echo "== DISK =="; df -h /
-          echo "== image =="; cat /etc/os-release | head -2
+          cat /etc/os-release | head -2
 
-      - name: install elan
+      - name: install elan + toolchain
         run: |
           T0=$(date +%s)
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan.sh
-          sh /tmp/elan.sh -y --default-toolchain none >/dev/null
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          sh /tmp/elan.sh -y --default-toolchain stable >/dev/null
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan default stable
+          lean --version
           T1=$(date +%s)
-          echo "METRIC elan_install_seconds=$((T1-T0))"
+          echo "METRIC elan_plus_toolchain_seconds=$((T1-T0))"
           echo "METRIC elan_size=$(du -sm "$HOME/.elan" | cut -f1)MB"
 
       - name: create mathlib project
@@ -53,6 +55,6 @@ jobs:
           cd probe
           printf 'import Mathlib\ntheorem probe_ok : (1:Nat) + 1 = 2 := rfl\n' > Probe/Probe.lean
           T0=$(date +%s)
-          /usr/bin/time -v lake env lean Probe/Probe.lean 2>&1 | egrep 'Elapsed|Maximum resident' || true
+          /usr/bin/time -v lake env lean Probe/Probe.lean 2>&1 | egrep 'Elapsed \(wall|Maximum resident' || true
           T1=$(date +%s)
           echo "METRIC single_file_compile_seconds=$((T1-T0))"
